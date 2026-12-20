@@ -1,15 +1,17 @@
 #include "Server.hpp"
+#include <cstring>
 #include <iostream>
-#include <stdexcept>
-#include <sys/types.h>
-#include <sys/socket.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <cstring>
+#include <stdexcept>
+#include <sys/socket.h>
+#include <sys/types.h>
 
 typedef std::pair<std::string, std::string> IP_Port;
 
-Server::Server() {}
+Server::Server()
+{
+}
 
 Server::~Server()
 {
@@ -21,24 +23,26 @@ Server::~Server()
     }
 }
 
-static struct addrinfo *do_getaddrinfo(const std::string &str_ip, const std::string &str_port)
+static struct addrinfo *doGetAddrInfo(const std::string &strIP,
+                                      const std::string &strPort)
 {
     struct addrinfo hints;
     struct addrinfo *res;
-    const char *interface = str_ip.empty() ? NULL : str_ip.c_str();
+    const char *interface = strIP.empty() ? NULL : strIP.c_str();
 
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_flags = AI_PASSIVE;
 
-    int err = getaddrinfo(interface, str_port.c_str(), &hints, &res);
+    int err = getaddrinfo(interface, strPort.c_str(), &hints, &res);
     if (err)
-        throw std::runtime_error(str_ip + ":" + str_port + "; getaddrinfo():" + gai_strerror(err));
+        throw std::runtime_error(strIP + ":" + strPort +
+                                 "; getaddrinfo():" + gai_strerror(err));
     return res;
 }
 
-static bool dup_check(const IP_Site &innerMap, in_addr_t target)
+static bool checkDup(const IP_Site &innerMap, in_addr_t target)
 {
     if (innerMap.find(target) == innerMap.end())
         return false;
@@ -55,56 +59,51 @@ void Server::prepPortTab(const Config &config)
     {
         for (sit = (*fit)->_listen.begin(); sit != (*fit)->_listen.end(); ++sit)
         {
-            serverBlock *sb_tmp = *fit;
-            std::string str_ip = (*sit).first;
-            std::string str_port = (*sit).second;
+            serverBlock *tmpSB = *fit;
+            std::string strIP = (*sit).first;
+            std::string strPort = (*sit).second;
             struct addrinfo *res;
-            try
-            {
-                res = do_getaddrinfo(str_ip, str_port);
-                struct sockaddr_in *ipv4 = (struct sockaddr_in *)res->ai_addr;
-                const in_addr_t addr_tmp = ipv4->sin_addr.s_addr;
-                const in_port_t port_tmp = ipv4->sin_port;
-                freeaddrinfo(res);
-                if (!dup_check(portTab[port_tmp], addr_tmp))
-                {
-                    portTab[port_tmp][addr_tmp] = sb_tmp;
-                }
-            }
-            catch (const std::runtime_error &e)
-            {
-                std::cout << e.what() << std::endl;
-            }
+            res = doGetAddrInfo(strIP, strPort);
+            struct sockaddr_in *ipv4 = (struct sockaddr_in *)res->ai_addr;
+            const in_addr_t tmpAddr = ipv4->sin_addr.s_addr;
+            const in_port_t tmpPort = ipv4->sin_port;
+            freeaddrinfo(res);
+            if (!checkDup(_portTab[tmpPort], tmpAddr))
+                _portTab[tmpPort][tmpAddr] = tmpSB;
         }
     }
 }
-//
-// void Server::prepListen()
-//{
-//    if (!_location.empty())
-//    {
-//        std::set<std::pair<std::string, std::string>>::iterator it;
-//        _listenSocks.reserve(_location.size());
-//        for (it = _location.begin(); it != _location.end(); ++it)
-//        {
-//            ListenSock *tmp = new ListenSock(*it);
-//            try
-//            {
-//                tmp->build();
-//                _listenSocks.push_back(tmp);
-//            }
-//            catch (const std::runtime_error &e)
-//            {
-//                delete tmp;
-//                std::cerr << e.what() << std::endl;
-//            }
-//            catch (const std::exception &e)
-//            {
-//                delete tmp;
-//                throw;
-//            }
-//        }
-//    }
-//    if (_listenSocks.empty())
-//        throw std::runtime_error("No socket created.");
-//}
+
+void Server::prepListen()
+{
+    if (!_portTab.empty())
+    {
+        std::map<in_port_t, IP_Site>::const_iterator outMap;
+        IP_Site::const_iterator inMap;
+
+        for (outMap = _portTab.begin(); outMap != _portTab.end(); ++outMap)
+        {
+            for (inMap = (*outMap).second.begin();
+                 inMap != (*outMap).second.end(); ++inMap)
+            {
+                const in_port_t tmpPort = (*outMap).first;
+                const in_addr_t tmpAddr = (*inMap).first;
+                ListenSock *tmp = new ListenSock(tmpPort, tmpAddr);
+                try
+                {
+                    tmp->build();
+                    _listenSocks.push_back(tmp);
+                }
+                catch (const std::exception &e)
+                {
+                    delete tmp;
+                    throw;
+                }
+                if (!tmpAddr)
+                    break;
+            }
+        }
+    }
+    if (_listenSocks.empty())
+        throw std::runtime_error("No socket created.");
+}

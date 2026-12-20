@@ -7,23 +7,23 @@
 #include <set>
 #include <vector>
 
-typedef std::map<in_addr_t, serverBlock*> IP_Site;
+typedef std::map<in_addr_t, serverBlock *> IP_Site;
 
 class Server
 {
-    public:
-        Server();
-        ~Server();
-        void prepListen();
+  public:
+    Server();
+    ~Server();
+    void prepListen();
 
-    private:
-        Server(const Server& other);
-        Server& operator=(const Server& other);
+  private:
+    Server(const Server &other);
+    Server &operator=(const Server &other);
 
-        std::vector<ListenSock*> _listenSocks;
-        std::map<in_port_t, IP_Site> portTab;
+    std::vector<ListenSock *> _listenSocks;
+    std::map<in_port_t, IP_Site> _portTab;
 
-        void prepPortTab(const Config &);
+    void prepPortTab(const Config &);
 };
 
 #endif

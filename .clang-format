@@ -1,0 +1,15 @@
+IndentWidth: 4
+TabWidth: 4
+ColumnLimit: 80
+
+BreakBeforeBraces: Allman
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: None
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+
+SpaceBeforeParens: ControlStatements
+PointerAlignment: Right
+DerivePointerAlignment: false
+
+SortIncludes: CaseSensitive

@@ -19,7 +19,7 @@ ListenSock::~ListenSock()
         close(_fd);
 }
 
-const int ListenSock::getFd() const
+int ListenSock::getFd() const
 {
     return _fd;
 }

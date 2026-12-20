@@ -74,8 +74,9 @@ void Server::prepPortTab(const Config &config)
     }
 }
 
-void Server::prepListen()
+void Server::prepListen(const Config &config)
 {
+    prepPortTab(config);
     if (!_portTab.empty())
     {
         std::map<in_port_t, IP_Site>::const_iterator outMap;

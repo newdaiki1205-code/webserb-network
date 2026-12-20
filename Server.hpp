@@ -14,7 +14,7 @@ class Server
   public:
     Server();
     ~Server();
-    void prepListen();
+    void prepListen(const Config& config);
 
   private:
     Server(const Server &other);

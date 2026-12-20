@@ -12,7 +12,7 @@ class ListenSock
     ~ListenSock();
     void build();
 
-    const int getFd() const;
+    int getFd() const;
 
   private:
     ListenSock();

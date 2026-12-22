@@ -7,6 +7,8 @@
 #include <set>
 #include <vector>
 
+#define MAX_EVENTS 10
+
 typedef std::map<in_addr_t, serverBlock *> IP_Site;
 
 class Server
@@ -14,7 +16,8 @@ class Server
   public:
     Server();
     ~Server();
-    void prepListen(const Config& config);
+    void servInit(const Config &config);
+    void eventLoop();
 
   private:
     Server(const Server &other);
@@ -22,8 +25,11 @@ class Server
 
     std::vector<ListenSock *> _listenSocks;
     std::map<in_port_t, IP_Site> _portTab;
+    int _epollFd;
 
     void prepPortTab(const Config &);
+    void prepListen();
+    void prepEpoll();
 };
 
 #endif

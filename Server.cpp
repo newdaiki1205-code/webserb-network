@@ -4,12 +4,14 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <stdexcept>
+#include <sys/epoll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 typedef std::pair<std::string, std::string> IP_Port;
 
-Server::Server()
+Server::Server() : _epollFd(-1)
 {
 }
 
@@ -21,6 +23,8 @@ Server::~Server()
     {
         delete *it;
     }
+    if (_epollFd != -1)
+        close(_epollFd);
 }
 
 static struct addrinfo *doGetAddrInfo(const std::string &strIP,
@@ -74,37 +78,72 @@ void Server::prepPortTab(const Config &config)
     }
 }
 
-void Server::prepListen(const Config &config)
+void Server::prepEpoll()
 {
-    prepPortTab(config);
-    if (!_portTab.empty())
-    {
-        std::map<in_port_t, IP_Site>::const_iterator outMap;
-        IP_Site::const_iterator inMap;
+    int fd, err;
+    struct epoll_event tmp;
+    std::vector<ListenSock *>::const_iterator it;
 
-        for (outMap = _portTab.begin(); outMap != _portTab.end(); ++outMap)
+    if ((fd = epoll_create(1)) < 0)
+    {
+        err = errno;
+        throw std::runtime_error(std::string("epoll_create():") +
+                                 strerror(err));
+    }
+    _epollFd = fd;
+    for (it = _listenSocks.begin(); it != _listenSocks.end(); ++it)
+    {
+        int tmpListen = (*it)->getFd();
+        memset(&tmp, 0, sizeof(tmp));
+        tmp.events = EPOLLIN;
+        tmp.data.fd = tmpListen;
+        if (epoll_ctl(_eventfd, EPOLL_CTL_ADD, tmpListen, &tmp) == -1)
         {
-            for (inMap = (*outMap).second.begin();
-                 inMap != (*outMap).second.end(); ++inMap)
+            err = errno;
+            throw std::runtime_error(std::string("epoll_ctl():") +
+                                     strerror(err));
+        }
+    }
+}
+
+void Server::prepListen()
+{
+    std::map<in_port_t, IP_Site>::const_iterator outMap;
+    IP_Site::const_iterator inMap;
+
+    for (outMap = _portTab.begin(); outMap != _portTab.end(); ++outMap)
+    {
+        for (inMap = (*outMap).second.begin(); inMap != (*outMap).second.end();
+             ++inMap)
+        {
+            const in_port_t tmpPort = (*outMap).first;
+            const in_addr_t tmpAddr = (*inMap).first;
+            ListenSock *tmp = new ListenSock(tmpPort, tmpAddr);
+            try
             {
-                const in_port_t tmpPort = (*outMap).first;
-                const in_addr_t tmpAddr = (*inMap).first;
-                ListenSock *tmp = new ListenSock(tmpPort, tmpAddr);
-                try
-                {
-                    tmp->build();
-                    _listenSocks.push_back(tmp);
-                }
-                catch (const std::exception &e)
-                {
-                    delete tmp;
-                    throw;
-                }
-                if (!tmpAddr)
-                    break;
+                tmp->build();
+                _listenSocks.push_back(tmp);
             }
+            catch (const std::exception &e)
+            {
+                delete tmp;
+                throw;
+            }
+            if (!tmpAddr)
+                break;
         }
     }
     if (_listenSocks.empty())
         throw std::runtime_error("No socket created.");
+}
+
+void Server::servInit(const Config &config)
+{
+    prepPortTab(config);
+    prepListen();
+    prepEpoll();
+}
+
+void Server::eventLoop()
+{
 }

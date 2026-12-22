@@ -3,7 +3,7 @@
 
 #include <netinet/in.h>
 
-#define LISTEN_BACKLOG 50
+#define LISTEN_BACKLOG SOMAXCONN
 
 class ListenSock
 {

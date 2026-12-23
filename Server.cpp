@@ -1,5 +1,8 @@
 #include "Server.hpp"
+#include "Client.hpp"
+#include <cerrno>
 #include <cstring>
+#include <fcntl.h>
 #include <iostream>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -8,6 +11,9 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
+
+#define MAX_EVENTS 10
+#define BUF_SIZE 4096
 
 typedef std::pair<std::string, std::string> IP_Port;
 
@@ -18,10 +24,15 @@ Server::Server() : _epollFd(-1)
 Server::~Server()
 {
     std::vector<ListenSock *>::iterator it;
+    std::map<int, Client *>::iterator cit;
 
     for (it = _listenSocks.begin(); it != _listenSocks.end(); ++it)
     {
         delete *it;
+    }
+    for (cit = _clients.begin(); cit != _clients.end(); ++cit)
+    {
+        delete (*cit).second;
     }
     if (_epollFd != -1)
         close(_epollFd);
@@ -91,13 +102,18 @@ void Server::prepEpoll()
                                  strerror(err));
     }
     _epollFd = fd;
+    if (fcntl(_epollFd, F_SETFD, FD_CLOEXEC) == -1)
+    {
+        err = errno;
+        throw std::runtime_error(std::string("fcntl():") + strerror(err));
+    }
     for (it = _listenSocks.begin(); it != _listenSocks.end(); ++it)
     {
         int tmpListen = (*it)->getFd();
         memset(&tmp, 0, sizeof(tmp));
         tmp.events = EPOLLIN;
         tmp.data.fd = tmpListen;
-        if (epoll_ctl(_eventfd, EPOLL_CTL_ADD, tmpListen, &tmp) == -1)
+        if (epoll_ctl(_epollFd, EPOLL_CTL_ADD, tmpListen, &tmp) == -1)
         {
             err = errno;
             throw std::runtime_error(std::string("epoll_ctl():") +
@@ -144,6 +160,148 @@ void Server::servInit(const Config &config)
     prepEpoll();
 }
 
+static bool isListenSock(const std::vector<ListenSock *> &listens, int target)
+{
+    std::vector<ListenSock *>::const_iterator it;
+
+    for (it = listens.begin(); it != listens.end(); ++it)
+    {
+        if ((*it)->getFd() == target)
+            return true;
+    }
+    return false;
+}
+
+static bool setNonBlock(int fd)
+{
+    int err;
+
+    if (fcntl(fd, F_SETFL, O_NONBLOCK) == -1 ||
+        fcntl(fd, F_SETFD, FD_CLOEXEC) == -1)
+    {
+        err = errno;
+        std::cerr << "Failure in fcntl():" << strerror(err) << std::endl;
+        return false;
+    }
+    return true;
+}
+
+bool Server::epollRegister(int fd)
+{
+    int err;
+    struct epoll_event ev;
+
+    memset(&ev, 0, sizeof(ev));
+    ev.events = EPOLLIN;
+    ev.data.fd = fd;
+    if (epoll_ctl(_epollFd, EPOLL_CTL_ADD, fd, &ev) == -1)
+    {
+        err = errno;
+        std::cerr << "Failure in epoll_ctl():" << strerror(err) << std::endl;
+        return false;
+    }
+    return true;
+}
+
+static sockaddr_in getSockName(int fd)
+{
+    int err;
+    struct sockaddr_in addr;
+    socklen_t addrSize = sizeof(addr);
+
+    if (getsockname(fd, (struct sockaddr *)&addr, &addrSize) == -1)
+    {
+        err = errno;
+        throw std::runtime_error(std::string("Failure in getsockname():") +
+                                 strerror(err));
+    }
+    return addr;
+}
+
+static Client *genClient(IP_Site &inMap, sockaddr_in info, int fd)
+{
+    IP_Site::iterator it = inMap.find(info.sin_addr.s_addr);
+    if (it != inMap.end())
+        return (new Client(fd, it->second, info.sin_port));
+    else
+    {
+        it = inMap.find(0);
+        if (it != inMap.end())
+            return (new Client(fd, it->second, info.sin_port));
+    }
+    throw std::runtime_error(std::string("Failure in genClient()"));
+}
+
+void Server::acceptNewClient(int waitingFd)
+{
+    int err;
+    struct sockaddr_in info;
+
+    int tmpFd = accept(waitingFd, NULL, NULL);
+    if (tmpFd == -1)
+    {
+        err = errno;
+        std::cerr << "Failure in accept():" << strerror(err) << std::endl;
+        return;
+    }
+    if (!setNonBlock(tmpFd) || !epollRegister(tmpFd))
+    {
+        close(tmpFd);
+        return;
+    }
+    try
+    {
+        info = getSockName(tmpFd);
+        Client *tmp = genClient(_portTab[info.sin_port], info, tmpFd);
+        if (!tmp)
+        {
+            std::cerr << "Failure in genClient()" << std::endl;
+            return;
+        }
+        try
+        {
+            _clients[tmpFd] = tmp;
+        }
+        catch (const std::exception &e)
+        {
+            delete tmp;
+            std::cerr << "Error in acceptNewClient():" << e.what() << std::endl;
+        }
+    }
+    catch (const std::exception &e)
+    {
+        close(tmpFd);
+        std::cerr << "Error in acceptNewClient():" << e.what() << std::endl;
+    }
+}
+
 void Server::eventLoop()
 {
+    int numReadyFds, err;
+    struct epoll_event events[MAX_EVENTS];
+    while (1)
+    {
+        numReadyFds = epoll_wait(_epollFd, events, MAX_EVENTS, 1000);
+        if (numReadyFds == -1)
+        {
+            err = errno;
+            if (err != EINTR)
+                throw std::runtime_error(std::string("epoll_wait():") +
+                                         strerror(err));
+        }
+        for (int i = 0; i < numReadyFds; ++i)
+        {
+            int waitingFd = events[i].data.fd;
+            if (isListenSock(_listenSocks, waitingFd))
+            {
+                acceptNewClient(waitingFd);
+            }
+            else
+            {
+                if (_clients.find(waitingFd) != _clients.end())
+                    useFd(_clients[waitingFd]);
+            }
+        }
+    }
 }
+

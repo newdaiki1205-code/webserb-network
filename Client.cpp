@@ -16,3 +16,8 @@ int Client::getFd() const
 {
     return _fd;
 }
+
+void Client::saveData(int size, char *rawData)
+{
+    _buf.append(rawData, size);
+}

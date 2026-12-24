@@ -253,11 +253,6 @@ void Server::acceptNewClient(int waitingFd)
     {
         info = getSockName(tmpFd);
         Client *tmp = genClient(_portTab[info.sin_port], info, tmpFd);
-        if (!tmp)
-        {
-            std::cerr << "Failure in genClient()" << std::endl;
-            return;
-        }
         try
         {
             _clients[tmpFd] = tmp;
@@ -305,3 +300,27 @@ void Server::eventLoop()
     }
 }
 
+void Server::cleanClient(Client *target)
+{
+    int err;
+
+    if (epoll_ctl(_epollFd, EPOLL_CTL_DEL, target->getFd(), NULL) == -1)
+    {
+        err = errno;
+        std::cerr << "Error in epoll_ctl():" << strerror(err) << std::endl;
+    }
+    _clients.erase(_clients.find(target->getFd()));
+    delete target;
+}
+
+void Server::useFd(Client *target)
+{
+    char buf[BUF_SIZE];
+    ssize_t size;
+
+    size = recv(target->getFd(), buf, sizeof(buf), 0);
+    if (size < 1)
+        cleanClient(target);
+    else
+        target->saveData(size, buf);
+}

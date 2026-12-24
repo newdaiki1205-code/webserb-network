@@ -5,7 +5,6 @@
 #include "Config.hpp"
 #include "ListenSock.hpp"
 #include <map>
-#include <set>
 #include <vector>
 
 typedef std::map<in_addr_t, serverBlock *> IP_Site;
@@ -32,6 +31,8 @@ class Server
     void prepEpoll();
     void acceptNewClient(int waitingFd);
     bool epollRegister(int fd);
+    void useFd(Client *);
+    void cleanClient(Client *);
 };
 
 #endif

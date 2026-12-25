@@ -38,7 +38,7 @@ class Client
     const serverBlock *_sb;
     const in_port_t _portNum;
     std::string _buf;
-    Parser _parser;
+    // Parser _parser;
     std::string _response;
     size_t _sizeRes;
     ssize_t _bytesSent;

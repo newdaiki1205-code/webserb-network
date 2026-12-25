@@ -1,6 +1,7 @@
 #include "Server.hpp"
 #include "Client.hpp"
 #include <cerrno>
+#include <csignal>
 #include <cstring>
 #include <fcntl.h>
 #include <iostream>
@@ -153,8 +154,17 @@ void Server::prepListen()
         throw std::runtime_error("No socket created.");
 }
 
+static volatile sig_atomic_t sigSwitch = 0;
+
+static void signalHandler(int)
+{
+    sigSwitch = 1;
+}
+
 void Server::servInit(const Config &config)
 {
+    std::signal(SIGINT, signalHandler);
+    std::signal(SIGPIPE, SIG_IGN);
     prepPortTab(config);
     prepListen();
     prepEpoll();
@@ -274,7 +284,7 @@ void Server::eventLoop()
 {
     int numReadyFds, err;
     struct epoll_event events[MAX_EVENTS];
-    while (1)
+    while (!sigSwitch)
     {
         numReadyFds = epoll_wait(_epollFd, events, MAX_EVENTS, 1000);
         if (numReadyFds == -1)

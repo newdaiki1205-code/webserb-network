@@ -44,3 +44,12 @@ ssize_t Client::getBytesSent() const
 {
     return _bytesSent;
 }
+
+int Client::parse()
+{
+    if (_buf.find("\r\n\r\n") == std::string::npos)
+        return INCOMPLETE;
+    _response = "Hello\n";
+    _sizeRes = _response.size();
+    return COMPLETE;
+}

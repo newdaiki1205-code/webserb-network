@@ -36,6 +36,7 @@ class Server
     int readRequest(Client *);
     void cleanClient(Client *);
     int sendResponse(Client *);
+    void checkTimeout();
 };
 
 #endif

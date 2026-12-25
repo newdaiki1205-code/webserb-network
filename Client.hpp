@@ -3,6 +3,7 @@
 
 #include "Config.hpp"
 #include "Parser.hpp"
+#include <ctime>
 #include <netinet/in.h>
 #include <string>
 
@@ -24,7 +25,10 @@ class Client
     const std::string &getResponse();
     size_t getSizeRes() const;
     ssize_t getBytesSent() const;
+    time_t getTime() const;
+
     void setbyteSent(ssize_t res);
+    void doAction();
 
     void saveData(ssize_t size, const char *rawData);
     int parse();
@@ -42,6 +46,7 @@ class Client
     std::string _response;
     size_t _sizeRes;
     ssize_t _bytesSent;
+    time_t _action;
 };
 
 #endif

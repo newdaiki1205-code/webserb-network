@@ -53,3 +53,13 @@ int Client::parse()
     _sizeRes = _response.size();
     return COMPLETE;
 }
+
+void Client::doAction()
+{
+    _action = time(NULL);
+}
+
+time_t Client::getTime() const
+{
+    return _action;
+}

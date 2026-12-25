@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
 #include <iostream>
 #include <netdb.h>
@@ -15,6 +16,7 @@
 
 #define MAX_EVENTS 10
 #define BUF_SIZE 4096
+#define TIMEOUT 60
 
 typedef std::pair<std::string, std::string> IP_Port;
 
@@ -263,6 +265,7 @@ void Server::acceptNewClient(int waitingFd)
     {
         info = getSockName(tmpFd);
         Client *tmp = genClient(_portTab[info.sin_port], info, tmpFd);
+        tmp->doAction();
         try
         {
             _clients[tmpFd] = tmp;
@@ -308,6 +311,7 @@ void Server::eventLoop()
                     useFd(_clients[waitingFd], waitingEvent);
             }
         }
+        checkTimeout();
     }
 }
 
@@ -370,6 +374,7 @@ int Server::readRequest(Client *target)
         cleanClient(target);
         return CONNERR;
     }
+    target->doAction();
     target->saveData(size, buf);
     return (target->parse());
 }
@@ -388,8 +393,26 @@ int Server::sendResponse(Client *target)
         cleanClient(target);
         return CONNERR;
     }
+    target->doAction();
     if (size == len - pos)
         return COMPLETE;
     target->setbyteSent(size);
     return INCOMPLETE;
+}
+
+void Server::checkTimeout()
+{
+    time_t now = time(NULL);
+    std::map<int, Client *>::iterator it;
+    Client *tmp;
+
+    for (it = _clients.begin(); it != _clients.end();)
+    {
+        tmp = it->second;
+        it++;
+        if (difftime(now, tmp->getTime()) > TIMEOUT)
+        {
+            cleanClient(tmp);
+        }
+    }
 }

@@ -1,8 +1,9 @@
 #include "Client.hpp"
+#include <iostream>
 #include <unistd.h>
 
 Client::Client(int fd, serverBlock *sb, in_port_t portNum)
-    : _fd(fd), _sb(sb), _portNum(portNum)
+    : _fd(fd), _sb(sb), _portNum(portNum), _bytesSent(0)
 {
 }
 
@@ -17,7 +18,29 @@ int Client::getFd() const
     return _fd;
 }
 
-void Client::saveData(int size, char *rawData)
+void Client::saveData(ssize_t size, const char *rawData)
 {
+    std::cout << size << " accepted." << std::endl;
     _buf.append(rawData, size);
+    std::cout << "message is " << _buf << std::endl;
+}
+
+const std::string &Client::getResponse()
+{
+    return _response;
+}
+
+size_t Client::getSizeRes() const
+{
+    return _sizeRes;
+}
+
+void Client::setbyteSent(ssize_t res)
+{
+    _bytesSent += res;
+}
+
+ssize_t Client::getBytesSent() const
+{
+    return _bytesSent;
 }

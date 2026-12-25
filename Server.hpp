@@ -4,6 +4,7 @@
 #include "Client.hpp"
 #include "Config.hpp"
 #include "ListenSock.hpp"
+#include "Parser.hpp"
 #include <map>
 #include <vector>
 
@@ -31,8 +32,10 @@ class Server
     void prepEpoll();
     void acceptNewClient(int waitingFd);
     bool epollRegister(int fd);
-    void useFd(Client *);
+    void useFd(Client *, uint32_t);
+    int readRequest(Client *);
     void cleanClient(Client *);
+    int sendResponse(Client *);
 };
 
 #endif

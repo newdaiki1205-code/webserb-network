@@ -287,6 +287,7 @@ void Server::eventLoop()
         for (int i = 0; i < numReadyFds; ++i)
         {
             int waitingFd = events[i].data.fd;
+            uint32_t waitingEvent = events[i].events;
             if (isListenSock(_listenSocks, waitingFd))
             {
                 acceptNewClient(waitingFd);
@@ -294,9 +295,44 @@ void Server::eventLoop()
             else
             {
                 if (_clients.find(waitingFd) != _clients.end())
-                    useFd(_clients[waitingFd]);
+                    useFd(_clients[waitingFd], waitingEvent);
             }
         }
+    }
+}
+
+void Server::useFd(Client *target, uint32_t waitingEvent)
+{
+    struct epoll_event ev;
+    int err, status;
+
+    if (waitingEvent & (EPOLLERR | EPOLLHUP))
+    {
+        std::cerr << "Connection is closed" << std::endl;
+        cleanClient(target);
+    }
+    else if (waitingEvent & EPOLLIN)
+    {
+        status = readRequest(target);
+        if (status == COMPLETE || status == PARSEERR)
+        {
+            memset(&ev, 0, sizeof(ev));
+            ev.events = EPOLLOUT;
+            ev.data.fd = target->getFd();
+            if (epoll_ctl(_epollFd, EPOLL_CTL_MOD, target->getFd(), &ev) == -1)
+            {
+                err = errno;
+                std::cerr << "Error in epoll_ctl():" << strerror(err)
+                          << std::endl;
+                cleanClient(target);
+            }
+        }
+    }
+    else
+    {
+        status = sendResponse(target);
+        if (status == COMPLETE)
+            cleanClient(target);
     }
 }
 
@@ -313,14 +349,37 @@ void Server::cleanClient(Client *target)
     delete target;
 }
 
-void Server::useFd(Client *target)
+int Server::readRequest(Client *target)
 {
     char buf[BUF_SIZE];
     ssize_t size;
 
     size = recv(target->getFd(), buf, sizeof(buf), 0);
     if (size < 1)
+    {
         cleanClient(target);
-    else
-        target->saveData(size, buf);
+        return CONNERR;
+    }
+    target->saveData(size, buf);
+    return (target->parse());
+}
+
+int Server::sendResponse(Client *target)
+{
+    int fd = target->getFd();
+    const char *msg = target->getResponse().c_str();
+    ssize_t len = static_cast<ssize_t>(target->getSizeRes());
+    ssize_t size;
+    ssize_t pos = target->getBytesSent();
+
+    size = send(fd, &msg[pos], len - pos, 0);
+    if (size < 1)
+    {
+        cleanClient(target);
+        return CONNERR;
+    }
+    if (size == len - pos)
+        return COMPLETE;
+    target->setbyteSent(size);
+    return INCOMPLETE;
 }

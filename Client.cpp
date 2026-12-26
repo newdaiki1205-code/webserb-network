@@ -21,8 +21,15 @@ int Client::getFd() const
 
 bool Client::saveData(ssize_t size, const char *rawData)
 {
-    if (_buf.size() + size > MAX_HEAD_SIZE)
+    if (_buf.size() > MAX_HEAD_SIZE)
+    {
+        _buf.clear();
+        _bytesSent = 0;
+        _response = "Error\n";
+        _sizeRes = _response.size();
+        _connection = false;
         return false;
+    }
     _buf.append(rawData, size);
     return true;
 }

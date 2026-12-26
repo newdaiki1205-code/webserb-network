@@ -26,6 +26,8 @@ class Server
     std::map<int, Client *> _clients;
     std::map<in_port_t, IP_Site> _portTab;
     int _epollFd;
+    bool _fdFull;
+    time_t _timePoseStart;
 
     void prepPortTab(const Config &);
     void prepListen();
@@ -37,6 +39,8 @@ class Server
     void cleanClient(Client *);
     int sendResponse(Client *);
     void checkTimeout();
+    void smartAlarm();
+    void sleepListen();
 };
 
 #endif

@@ -17,13 +17,14 @@
 #define MAX_EVENTS 10
 #define BUF_SIZE 4096
 #define TIMEOUT 60
+#define TIME_LISTEN_BLOCK 1
 
 typedef std::pair<std::string, std::string> IP_Port;
 
 /* -------------------------------------------------------------------------- */
 /*                          Constructor & Destructor                          */
 /* -------------------------------------------------------------------------- */
-Server::Server() : _epollFd(-1)
+Server::Server() : _epollFd(-1), _fdFull(false), _timePoseStart(0)
 {
 }
 
@@ -212,7 +213,6 @@ void Server::prepListen()
 void Server::prepEpoll()
 {
     int fd, err;
-    struct epoll_event tmp;
     std::vector<ListenSock *>::const_iterator it;
 
     if ((fd = epoll_create(1)) < 0)
@@ -229,16 +229,8 @@ void Server::prepEpoll()
     }
     for (it = _listenSocks.begin(); it != _listenSocks.end(); ++it)
     {
-        int tmpListen = (*it)->getFd();
-        memset(&tmp, 0, sizeof(tmp));
-        tmp.events = EPOLLIN;
-        tmp.data.fd = tmpListen;
-        if (epoll_ctl(_epollFd, EPOLL_CTL_ADD, tmpListen, &tmp) == -1)
-        {
-            err = errno;
-            throw std::runtime_error(std::string("epoll_ctl():") +
-                                     strerror(err));
-        }
+        if (!epollRegister((*it)->getFd(), EPOLL_CTL_ADD, EPOLLIN))
+            throw std::runtime_error("Error in prepEpoll()");
     }
 }
 
@@ -252,6 +244,8 @@ void Server::eventLoop()
     struct epoll_event events[MAX_EVENTS];
     while (!sigSwitch)
     {
+        if (_fdFull)
+            smartAlarm();
         numReadyFds = epoll_wait(_epollFd, events, MAX_EVENTS, 1000);
         if (numReadyFds == -1)
         {
@@ -266,12 +260,21 @@ void Server::eventLoop()
             uint32_t waitingEvent = events[i].events;
             if (isListenSock(_listenSocks, waitingFd))
             {
-                acceptNewClient(waitingFd);
+                if (!_fdFull)
+                    acceptNewClient(waitingFd);
             }
             else
             {
-                if (_clients.find(waitingFd) != _clients.end())
-                    useFd(_clients[waitingFd], waitingEvent);
+                try
+                {
+                    if (_clients.find(waitingFd) != _clients.end())
+                        useFd(_clients[waitingFd], waitingEvent);
+                }
+                catch (const std::exception &e)
+                {
+                    std::cerr << "Error: " << e.what() << std::endl;
+                    cleanClient(_clients[waitingFd]);
+                }
             }
         }
         checkTimeout();
@@ -288,6 +291,7 @@ void Server::acceptNewClient(int waitingFd)
     {
         err = errno;
         std::cerr << "Failure in accept():" << strerror(err) << std::endl;
+        sleepListen();
         return;
     }
     if (!setNonBlock(tmpFd) || !epollRegister(tmpFd, EPOLL_CTL_ADD, EPOLLIN))
@@ -433,5 +437,31 @@ void Server::checkTimeout()
         {
             cleanClient(tmp);
         }
+    }
+}
+
+void Server::smartAlarm()
+{
+    time_t now = time(NULL);
+
+    if (difftime(now, _timePoseStart) > TIME_LISTEN_BLOCK)
+    {
+        _fdFull = false;
+        std::vector<ListenSock *>::const_iterator it;
+        for (it = _listenSocks.begin(); it != _listenSocks.end(); ++it)
+        {
+            epollRegister((*it)->getFd(), EPOLL_CTL_MOD, EPOLLIN);
+        }
+    }
+}
+
+void Server::sleepListen()
+{
+    _timePoseStart = time(NULL);
+    _fdFull = true;
+    std::vector<ListenSock *>::iterator it;
+    for (it = _listenSocks.begin(); it != _listenSocks.end(); ++it)
+    {
+        epollRegister((*it)->getFd(), EPOLL_CTL_MOD, 0);
     }
 }

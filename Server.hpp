@@ -31,7 +31,7 @@ class Server
     void prepListen();
     void prepEpoll();
     void acceptNewClient(int waitingFd);
-    bool epollRegister(int fd);
+    bool epollRegister(int fd, int option, uint32_t event);
     void useFd(Client *, uint32_t);
     int readRequest(Client *);
     void cleanClient(Client *);

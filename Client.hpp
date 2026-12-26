@@ -26,6 +26,7 @@ class Client
     size_t getSizeRes() const;
     ssize_t getBytesSent() const;
     time_t getTime() const;
+    bool getConnection() const;
 
     void setbyteSent(ssize_t res);
     void doAction();
@@ -47,6 +48,7 @@ class Client
     size_t _sizeRes;
     ssize_t _bytesSent;
     time_t _action;
+    bool _connection;
 };
 
 #endif

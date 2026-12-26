@@ -3,7 +3,8 @@
 #include <unistd.h>
 
 Client::Client(int fd, serverBlock *sb, in_port_t portNum)
-    : _fd(fd), _sb(sb), _portNum(portNum), _bytesSent(0)
+    : _fd(fd), _sb(sb), _portNum(portNum), _bytesSent(0), _sizeRes(0),
+      _connection(true)
 {
 }
 
@@ -47,8 +48,11 @@ ssize_t Client::getBytesSent() const
 
 int Client::parse()
 {
-    if (_buf.find("\r\n\r\n") == std::string::npos)
+    size_t pos = _buf.find("\r\n\r\n");
+    if (pos == std::string::npos)
         return INCOMPLETE;
+    _buf.erase(0, pos + 4);
+    _bytesSent = 0;
     _response = "Hello\n";
     _sizeRes = _response.size();
     return COMPLETE;
@@ -62,4 +66,9 @@ void Client::doAction()
 time_t Client::getTime() const
 {
     return _action;
+}
+
+bool Client::getConnection() const
+{
+    return _connection;
 }

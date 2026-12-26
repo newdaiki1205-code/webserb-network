@@ -20,6 +20,9 @@
 
 typedef std::pair<std::string, std::string> IP_Port;
 
+/* -------------------------------------------------------------------------- */
+/*                          Constructor & Destructor                          */
+/* -------------------------------------------------------------------------- */
 Server::Server() : _epollFd(-1)
 {
 }
@@ -40,6 +43,10 @@ Server::~Server()
     if (_epollFd != -1)
         close(_epollFd);
 }
+
+/* -------------------------------------------------------------------------- */
+/*                          Helper Functions                                  */
+/* -------------------------------------------------------------------------- */
 
 static struct addrinfo *doGetAddrInfo(const std::string &strIP,
                                       const std::string &strPort)
@@ -67,6 +74,85 @@ static bool checkDup(const IP_Site &innerMap, in_addr_t target)
     return true;
 }
 
+static bool isListenSock(const std::vector<ListenSock *> &listens, int target)
+{
+    std::vector<ListenSock *>::const_iterator it;
+
+    for (it = listens.begin(); it != listens.end(); ++it)
+    {
+        if ((*it)->getFd() == target)
+            return true;
+    }
+    return false;
+}
+
+static bool setNonBlock(int fd)
+{
+    int err;
+
+    if (fcntl(fd, F_SETFL, O_NONBLOCK) == -1 ||
+        fcntl(fd, F_SETFD, FD_CLOEXEC) == -1)
+    {
+        err = errno;
+        std::cerr << "Failure in fcntl():" << strerror(err) << std::endl;
+        return false;
+    }
+    return true;
+}
+
+static sockaddr_in getSockName(int fd)
+{
+    int err;
+    struct sockaddr_in addr;
+    socklen_t addrSize = sizeof(addr);
+
+    if (getsockname(fd, (struct sockaddr *)&addr, &addrSize) == -1)
+    {
+        err = errno;
+        throw std::runtime_error(std::string("Failure in getsockname():") +
+                                 strerror(err));
+    }
+    return addr;
+}
+
+static Client *genClient(IP_Site &inMap, sockaddr_in info, int fd)
+{
+    IP_Site::iterator it = inMap.find(info.sin_addr.s_addr);
+    if (it != inMap.end())
+        return (new Client(fd, it->second, info.sin_port));
+    else
+    {
+        it = inMap.find(0);
+        if (it != inMap.end())
+            return (new Client(fd, it->second, info.sin_port));
+    }
+    throw std::runtime_error(std::string("Failure in genClient()"));
+}
+
+/* -------------------------------------------------------------------------- */
+/*                             Signal Handler                                 */
+/* -------------------------------------------------------------------------- */
+
+static volatile sig_atomic_t sigSwitch = 0;
+
+static void signalHandler(int)
+{
+    sigSwitch = 1;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                           Server Initialization                            */
+/* -------------------------------------------------------------------------- */
+
+void Server::servInit(const Config &config)
+{
+    std::signal(SIGINT, signalHandler);
+    std::signal(SIGPIPE, SIG_IGN);
+    prepPortTab(config);
+    prepListen();
+    prepEpoll();
+}
+
 void Server::prepPortTab(const Config &config)
 {
     const std::vector<serverBlock *> &file = config.getInfo();
@@ -88,39 +174,6 @@ void Server::prepPortTab(const Config &config)
             freeaddrinfo(res);
             if (!checkDup(_portTab[tmpPort], tmpAddr))
                 _portTab[tmpPort][tmpAddr] = tmpSB;
-        }
-    }
-}
-
-void Server::prepEpoll()
-{
-    int fd, err;
-    struct epoll_event tmp;
-    std::vector<ListenSock *>::const_iterator it;
-
-    if ((fd = epoll_create(1)) < 0)
-    {
-        err = errno;
-        throw std::runtime_error(std::string("epoll_create():") +
-                                 strerror(err));
-    }
-    _epollFd = fd;
-    if (fcntl(_epollFd, F_SETFD, FD_CLOEXEC) == -1)
-    {
-        err = errno;
-        throw std::runtime_error(std::string("fcntl():") + strerror(err));
-    }
-    for (it = _listenSocks.begin(); it != _listenSocks.end(); ++it)
-    {
-        int tmpListen = (*it)->getFd();
-        memset(&tmp, 0, sizeof(tmp));
-        tmp.events = EPOLLIN;
-        tmp.data.fd = tmpListen;
-        if (epoll_ctl(_epollFd, EPOLL_CTL_ADD, tmpListen, &tmp) == -1)
-        {
-            err = errno;
-            throw std::runtime_error(std::string("epoll_ctl():") +
-                                     strerror(err));
         }
     }
 }
@@ -156,132 +209,42 @@ void Server::prepListen()
         throw std::runtime_error("No socket created.");
 }
 
-static volatile sig_atomic_t sigSwitch = 0;
-
-static void signalHandler(int)
+void Server::prepEpoll()
 {
-    sigSwitch = 1;
-}
-
-void Server::servInit(const Config &config)
-{
-    std::signal(SIGINT, signalHandler);
-    std::signal(SIGPIPE, SIG_IGN);
-    prepPortTab(config);
-    prepListen();
-    prepEpoll();
-}
-
-static bool isListenSock(const std::vector<ListenSock *> &listens, int target)
-{
+    int fd, err;
+    struct epoll_event tmp;
     std::vector<ListenSock *>::const_iterator it;
 
-    for (it = listens.begin(); it != listens.end(); ++it)
-    {
-        if ((*it)->getFd() == target)
-            return true;
-    }
-    return false;
-}
-
-static bool setNonBlock(int fd)
-{
-    int err;
-
-    if (fcntl(fd, F_SETFL, O_NONBLOCK) == -1 ||
-        fcntl(fd, F_SETFD, FD_CLOEXEC) == -1)
+    if ((fd = epoll_create(1)) < 0)
     {
         err = errno;
-        std::cerr << "Failure in fcntl():" << strerror(err) << std::endl;
-        return false;
-    }
-    return true;
-}
-
-bool Server::epollRegister(int fd)
-{
-    int err;
-    struct epoll_event ev;
-
-    memset(&ev, 0, sizeof(ev));
-    ev.events = EPOLLIN;
-    ev.data.fd = fd;
-    if (epoll_ctl(_epollFd, EPOLL_CTL_ADD, fd, &ev) == -1)
-    {
-        err = errno;
-        std::cerr << "Failure in epoll_ctl():" << strerror(err) << std::endl;
-        return false;
-    }
-    return true;
-}
-
-static sockaddr_in getSockName(int fd)
-{
-    int err;
-    struct sockaddr_in addr;
-    socklen_t addrSize = sizeof(addr);
-
-    if (getsockname(fd, (struct sockaddr *)&addr, &addrSize) == -1)
-    {
-        err = errno;
-        throw std::runtime_error(std::string("Failure in getsockname():") +
+        throw std::runtime_error(std::string("epoll_create():") +
                                  strerror(err));
     }
-    return addr;
-}
-
-static Client *genClient(IP_Site &inMap, sockaddr_in info, int fd)
-{
-    IP_Site::iterator it = inMap.find(info.sin_addr.s_addr);
-    if (it != inMap.end())
-        return (new Client(fd, it->second, info.sin_port));
-    else
-    {
-        it = inMap.find(0);
-        if (it != inMap.end())
-            return (new Client(fd, it->second, info.sin_port));
-    }
-    throw std::runtime_error(std::string("Failure in genClient()"));
-}
-
-void Server::acceptNewClient(int waitingFd)
-{
-    int err;
-    struct sockaddr_in info;
-
-    int tmpFd = accept(waitingFd, NULL, NULL);
-    if (tmpFd == -1)
+    _epollFd = fd;
+    if (fcntl(_epollFd, F_SETFD, FD_CLOEXEC) == -1)
     {
         err = errno;
-        std::cerr << "Failure in accept():" << strerror(err) << std::endl;
-        return;
+        throw std::runtime_error(std::string("fcntl():") + strerror(err));
     }
-    if (!setNonBlock(tmpFd) || !epollRegister(tmpFd))
+    for (it = _listenSocks.begin(); it != _listenSocks.end(); ++it)
     {
-        close(tmpFd);
-        return;
-    }
-    try
-    {
-        info = getSockName(tmpFd);
-        Client *tmp = genClient(_portTab[info.sin_port], info, tmpFd);
-        tmp->doAction();
-        try
+        int tmpListen = (*it)->getFd();
+        memset(&tmp, 0, sizeof(tmp));
+        tmp.events = EPOLLIN;
+        tmp.data.fd = tmpListen;
+        if (epoll_ctl(_epollFd, EPOLL_CTL_ADD, tmpListen, &tmp) == -1)
         {
-            _clients[tmpFd] = tmp;
+            err = errno;
+            throw std::runtime_error(std::string("epoll_ctl():") +
+                                     strerror(err));
         }
-        catch (const std::exception &e)
-        {
-            delete tmp;
-            std::cerr << "Error in acceptNewClient():" << e.what() << std::endl;
-        }
-    }
-    catch (const std::exception &e)
-    {
-        close(tmpFd);
-        std::cerr << "Error in acceptNewClient():" << e.what() << std::endl;
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/*                                 Event Loop                                 */
+/* -------------------------------------------------------------------------- */
 
 void Server::eventLoop()
 {
@@ -315,6 +278,45 @@ void Server::eventLoop()
     }
 }
 
+void Server::acceptNewClient(int waitingFd)
+{
+    int err;
+    struct sockaddr_in info;
+
+    int tmpFd = accept(waitingFd, NULL, NULL);
+    if (tmpFd == -1)
+    {
+        err = errno;
+        std::cerr << "Failure in accept():" << strerror(err) << std::endl;
+        return;
+    }
+    if (!setNonBlock(tmpFd) || !epollRegister(tmpFd, EPOLL_CTL_ADD, EPOLLIN))
+    {
+        close(tmpFd);
+        return;
+    }
+    try
+    {
+        info = getSockName(tmpFd);
+        Client *tmp = genClient(_portTab[info.sin_port], info, tmpFd);
+        tmp->doAction();
+        try
+        {
+            _clients[tmpFd] = tmp;
+        }
+        catch (const std::exception &e)
+        {
+            delete tmp;
+            std::cerr << "Error in acceptNewClient():" << e.what() << std::endl;
+        }
+    }
+    catch (const std::exception &e)
+    {
+        close(tmpFd);
+        std::cerr << "Error in acceptNewClient():" << e.what() << std::endl;
+    }
+}
+
 void Server::useFd(Client *target, uint32_t waitingEvent)
 {
     struct epoll_event ev;
@@ -330,24 +332,41 @@ void Server::useFd(Client *target, uint32_t waitingEvent)
         status = readRequest(target);
         if (status == COMPLETE || status == PARSEERR)
         {
-            memset(&ev, 0, sizeof(ev));
-            ev.events = EPOLLOUT;
-            ev.data.fd = target->getFd();
-            if (epoll_ctl(_epollFd, EPOLL_CTL_MOD, target->getFd(), &ev) == -1)
-            {
-                err = errno;
-                std::cerr << "Error in epoll_ctl():" << strerror(err)
-                          << std::endl;
+            if (!epollRegister(target->getFd(), EPOLL_CTL_MOD, EPOLLOUT))
                 cleanClient(target);
-            }
         }
     }
     else
     {
         status = sendResponse(target);
         if (status == COMPLETE)
-            cleanClient(target);
+        {
+            if (!target->getConnection())
+                cleanClient(target);
+            else if (target->parse() == INCOMPLETE)
+            {
+                if (!epollRegister(target->getFd(), EPOLL_CTL_MOD, EPOLLIN))
+                    cleanClient(target);
+            }
+        }
     }
+}
+
+bool Server::epollRegister(int fd, int option, uint32_t event)
+{
+    int err;
+    struct epoll_event ev;
+
+    memset(&ev, 0, sizeof(ev));
+    ev.events = event;
+    ev.data.fd = fd;
+    if (epoll_ctl(_epollFd, option, fd, &ev) == -1)
+    {
+        err = errno;
+        std::cerr << "Failure in epoll_ctl():" << strerror(err) << std::endl;
+        return false;
+    }
+    return true;
 }
 
 void Server::cleanClient(Client *target)

@@ -7,6 +7,8 @@
 #include <netinet/in.h>
 #include <string>
 
+#define MAX_HEAD_SIZE 8192
+
 enum Status
 {
     COMPLETE,
@@ -31,7 +33,7 @@ class Client
     void setbyteSent(ssize_t res);
     void doAction();
 
-    void saveData(ssize_t size, const char *rawData);
+    bool saveData(ssize_t size, const char *rawData);
     int parse();
 
   private:

@@ -319,8 +319,7 @@ void Server::acceptNewClient(int waitingFd)
 
 void Server::useFd(Client *target, uint32_t waitingEvent)
 {
-    struct epoll_event ev;
-    int err, status;
+    int status;
 
     if (waitingEvent & (EPOLLERR | EPOLLHUP))
     {
@@ -394,7 +393,8 @@ int Server::readRequest(Client *target)
         return CONNERR;
     }
     target->doAction();
-    target->saveData(size, buf);
+    if (!target->saveData(size, buf))
+        return PARSEERR;
     return (target->parse());
 }
 

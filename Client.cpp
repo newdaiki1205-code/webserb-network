@@ -3,7 +3,7 @@
 #include <unistd.h>
 
 Client::Client(int fd, serverBlock *sb, in_port_t portNum)
-    : _fd(fd), _sb(sb), _portNum(portNum), _bytesSent(0), _sizeRes(0),
+    : _fd(fd), _sb(sb), _portNum(portNum), _sizeRes(0), _bytesSent(0),
       _connection(true)
 {
 }
@@ -19,11 +19,12 @@ int Client::getFd() const
     return _fd;
 }
 
-void Client::saveData(ssize_t size, const char *rawData)
+bool Client::saveData(ssize_t size, const char *rawData)
 {
-    std::cout << size << " accepted." << std::endl;
+    if (_buf.size() + size > MAX_HEAD_SIZE)
+        return false;
     _buf.append(rawData, size);
-    std::cout << "message is " << _buf << std::endl;
+    return true;
 }
 
 const std::string &Client::getResponse()

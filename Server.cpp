@@ -24,7 +24,8 @@ typedef std::pair<std::string, std::string> IP_Port;
 /* -------------------------------------------------------------------------- */
 /*                          Constructor & Destructor                          */
 /* -------------------------------------------------------------------------- */
-Server::Server() : _epollFd(-1), _fdFull(false), _timePoseStart(0)
+Server::Server()
+    : _epollFd(-1), _fdFull(false), _timePoseStart(0), _waitingTime(1000)
 {
 }
 
@@ -246,7 +247,7 @@ void Server::eventLoop()
     {
         if (_fdFull)
             smartAlarm();
-        numReadyFds = epoll_wait(_epollFd, events, MAX_EVENTS, 1000);
+        numReadyFds = epoll_wait(_epollFd, events, MAX_EVENTS, _waitingTime);
         if (numReadyFds == -1)
         {
             err = errno;
@@ -303,13 +304,14 @@ void Server::acceptNewClient(int waitingFd)
     {
         info = getSockName(tmpFd);
         Client *tmp = genClient(_portTab[info.sin_port], info, tmpFd);
-        tmp->doAction();
         try
         {
+            makeTimestamp(tmp);
             _clients[tmpFd] = tmp;
         }
         catch (const std::exception &e)
         {
+            _timestamp.erase(std::make_pair(tmp->getTime(), tmp->getFd()));
             delete tmp;
             std::cerr << "Error in acceptNewClient():" << e.what() << std::endl;
         }
@@ -375,12 +377,14 @@ bool Server::epollRegister(int fd, int option, uint32_t event)
 void Server::cleanClient(Client *target)
 {
     int err;
+    Time_Fd tmp(target->getTime(), target->getFd());
 
     if (epoll_ctl(_epollFd, EPOLL_CTL_DEL, target->getFd(), NULL) == -1)
     {
         err = errno;
         std::cerr << "Error in epoll_ctl():" << strerror(err) << std::endl;
     }
+    _timestamp.erase(tmp);
     _clients.erase(_clients.find(target->getFd()));
     delete target;
 }
@@ -396,8 +400,9 @@ int Server::readRequest(Client *target)
         cleanClient(target);
         return CONNERR;
     }
-    target->doAction();
+    makeTimestamp(target);
     if (!target->saveData(size, buf))
+
         return PARSEERR;
     return (target->parse());
 }
@@ -416,7 +421,7 @@ int Server::sendResponse(Client *target)
         cleanClient(target);
         return CONNERR;
     }
-    target->doAction();
+    makeTimestamp(target);
     if (size == len - pos)
         return COMPLETE;
     target->setbyteSent(size);
@@ -426,18 +431,22 @@ int Server::sendResponse(Client *target)
 void Server::checkTimeout()
 {
     time_t now = time(NULL);
-    std::map<int, Client *>::iterator it;
     Client *tmp;
 
-    for (it = _clients.begin(); it != _clients.end();)
+    while (!_timestamp.empty())
     {
-        tmp = it->second;
-        it++;
-        if (difftime(now, tmp->getTime()) > TIMEOUT)
-        {
-            cleanClient(tmp);
-        }
+        time_t target = _timestamp.begin()->first.first;
+        if (now < target + TIMEOUT)
+            break;
+        tmp = _timestamp.begin()->second;
+        cleanClient(tmp);
     }
+    if (_timestamp.empty() || _fdFull)
+        _waitingTime = 1000;
+    else
+        _waitingTime =
+            static_cast<int>(_timestamp.begin()->first.first + TIMEOUT - now) *
+            1000;
 }
 
 void Server::smartAlarm()
@@ -464,4 +473,14 @@ void Server::sleepListen()
     {
         epollRegister((*it)->getFd(), EPOLL_CTL_MOD, 0);
     }
+}
+
+void Server::makeTimestamp(Client *target)
+{
+    Time_Fd oldTime(target->getTime(), target->getFd());
+    if (_timestamp.find(oldTime) != _timestamp.end())
+        _timestamp.erase(oldTime);
+    target->doAction();
+    Time_Fd newTime(target->getTime(), target->getFd());
+    _timestamp[newTime] = target;
 }

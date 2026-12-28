@@ -9,6 +9,7 @@
 #include <vector>
 
 typedef std::map<in_addr_t, serverBlock *> IP_Site;
+typedef std::pair<time_t, int> Time_Fd;
 
 class Server
 {
@@ -28,6 +29,8 @@ class Server
     int _epollFd;
     bool _fdFull;
     time_t _timePoseStart;
+    std::map<Time_Fd, Client *> _timestamp;
+    int _waitingTime;
 
     void prepPortTab(const Config &);
     void prepListen();
@@ -41,6 +44,7 @@ class Server
     void checkTimeout();
     void smartAlarm();
     void sleepListen();
+    void makeTimestamp(Client *);
 };
 
 #endif

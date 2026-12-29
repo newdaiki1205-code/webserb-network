@@ -2,7 +2,7 @@
 #include <iostream>
 #include <unistd.h>
 
-Client::Client(int fd, serverBlock *sb, in_port_t portNum)
+Client::Client(int fd, ServerBlock *sb, in_port_t portNum)
     : _fd(fd), _sb(sb), _portNum(portNum), _sizeRes(0), _bytesSent(0),
       _action(0), _connection(true)
 {

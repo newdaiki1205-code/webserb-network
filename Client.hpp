@@ -20,7 +20,7 @@ enum Status
 class Client
 {
   public:
-    Client(int fd, serverBlock *sb, in_port_t portNum);
+    Client(int fd, ServerBlock *sb, in_port_t portNum);
     ~Client();
 
     int getFd() const;
@@ -42,7 +42,7 @@ class Client
     Client &operator=(const Client &other);
 
     const int _fd;
-    const serverBlock *_sb;
+    const ServerBlock *_sb;
     const in_port_t _portNum;
     std::string _buf;
     // Parser _parser;

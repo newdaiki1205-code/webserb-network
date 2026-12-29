@@ -157,15 +157,15 @@ void Server::servInit(const Config &config)
 
 void Server::prepPortTab(const Config &config)
 {
-    const std::vector<serverBlock *> &file = config.getInfo();
-    std::vector<serverBlock *>::const_iterator fit;
+    const std::vector<ServerBlock *> &file = config.getInfo();
+    std::vector<ServerBlock *>::const_iterator fit;
     std::vector<IP_Port>::const_iterator sit;
 
     for (fit = file.begin(); fit != file.end(); ++fit)
     {
         for (sit = (*fit)->_listen.begin(); sit != (*fit)->_listen.end(); ++sit)
         {
-            serverBlock *tmpSB = *fit;
+            ServerBlock *tmpSB = *fit;
             std::string strIP = (*sit).first;
             std::string strPort = (*sit).second;
             struct addrinfo *res;

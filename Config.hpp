@@ -5,23 +5,24 @@
 #include <utility>
 #include <vector>
 
-struct serverBlock {
-        std::vector<std::pair<std::string, std::string> > _listen;
+struct ServerBlock
+{
+    std::vector<std::pair<std::string, std::string>> _listen;
 };
 
 class Config
 {
-    public:
-        Config();
-        ~Config();
+  public:
+    Config();
+    ~Config();
 
-        const std::vector<serverBlock*>& getInfo() const;
+    const std::vector<ServerBlock *> &getInfo() const;
 
-    private:
-        Config(const Config& other);
-        Config& operator=(const Config& other);
+  private:
+    Config(const Config &other);
+    Config &operator=(const Config &other);
 
-        std::vector<serverBlock*> info;
+    std::vector<ServerBlock *> info;
 };
 
 #endif

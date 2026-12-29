@@ -8,7 +8,7 @@
 #include <map>
 #include <vector>
 
-typedef std::map<in_addr_t, serverBlock *> IP_Site;
+typedef std::map<in_addr_t, ServerBlock *> IP_Site;
 typedef std::pair<time_t, int> Time_Fd;
 
 class Server
